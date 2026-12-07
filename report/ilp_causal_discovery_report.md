@@ -10,7 +10,7 @@ PR: <a href="https://github.com/pgmpy/pgmpy/pull/3536">pgmpy/pgmpy#3536</a>
 </div>
 
 <div class="abstract-box">
-<strong>Abstract.</strong> Score-based causal structure learning from continuous observational data is NP-hard due to the combinatorial acyclicity constraint over directed graphs. While greedy heuristic methods (such as <code>HillClimbSearch</code> and Greedy Equivalence Search) and continuous non-convex relaxations (such as NOTEARS) scale favorably, they lack global optimality certificates. In this paper, we present the mathematical formulation, software architecture, and empirical evaluation of <code>ILPSearch</code> in <code>pgmpy</code>, an exact Mixed-Integer Linear Programming (MILP) estimator for linear Structural Equation Models (SEMs) built directly on SciPy's HiGHS-backed <code>scipy.optimize.milp</code> solver with zero external or commercial solver dependencies. Extending the Bayesian Network Layered Network (LN) formulation of <a href="https://pubsonline.informs.org/doi/epdf/10.1287/ijoo.2019.0040">Manzour et al. (2021)</a> from a Mixed-Integer Quadratic Program (MIQP) into a pure MILP causal discovery framework, <code>ILPSearch</code> decouples the quadratic residual sum of squares via pre-computed marginal Ordinary Least Squares (OLS) score reductions and native $L_0$ sparsity regularization, while seamlessly incorporating <code>ExpertKnowledge</code> priors and Markov equivalence class (<code>PDAG</code>/<code>CPDAG</code>) output. Across a reproducible 24-graph linear Gaussian SEM benchmark ($m \in \{10, 20, 30, 40\}$ variables, $n \in \{100, 1000\}$ samples, three random seeds), every <code>ILPSearch</code> configuration achieves a certified <strong>0.0% MIP relative gap</strong> with zero solver timeouts. On 40-node graphs ($n=1000$), moral-graph-screened <code>ILP-Moral</code> solves to global optimality in <strong>0.131s</strong> ($4.2\times$ faster than unconstrained <code>ILP-Complete</code> at <strong>0.544s</strong> and $9.5\times$ faster than <code>PC</code> at <strong>1.245s</strong>), while outperforming <code>PC</code> in directed F1 score under low-sample regimes ($n=100, m=40$: <strong>0.470</strong> vs. <strong>0.285</strong>). Finally, we diagnose the structural accuracy trade-off introduced by marginal single-parent linearization and demonstrate that moral-graph pre-screening reduces Structural Hamming Distance (SHD) by 55%.
+<strong>Abstract.</strong> Score-based causal structure learning from continuous observational data is NP-hard due to the combinatorial acyclicity constraint over directed graphs. While greedy heuristic methods (such as <code>HillClimbSearch</code> and Greedy Equivalence Search) and continuous non-convex relaxations (such as NOTEARS) scale favorably, they lack global optimality certificates. In this paper, we present the mathematical formulation, software architecture, and empirical evaluation of <code>ILPSearch</code> in <code>pgmpy</code>, an exact Mixed-Integer Linear Programming (MILP) estimator for linear Structural Equation Models (SEMs) built directly on SciPy's HiGHS-backed <code>scipy.optimize.milp</code> solver with zero external or commercial solver dependencies. Extending the Bayesian Network Layered Network (LN) formulation of <a href="https://pubsonline.informs.org/doi/epdf/10.1287/ijoo.2019.0040">Manzour et al. (2021)</a> from a Mixed-Integer Quadratic Program (MIQP) into a pure MILP causal discovery framework, <code>ILPSearch</code> decouples the quadratic residual sum of squares via pre-computed marginal Ordinary Least Squares (OLS) score reductions and native $L_0$ sparsity regularization, while seamlessly incorporating <code>ExpertKnowledge</code> priors and Markov equivalence class (<code>PDAG</code>/<code>CPDAG</code>) output. Across a reproducible 24-graph linear Gaussian SEM benchmark ($m \in \{10, 20, 30, 40\}$ variables, $n \in \{100, 1000\}$ samples, three random seeds), every <code>ILPSearch</code> configuration achieves a certified 0.0% MIP relative gap with zero solver timeouts. On 40-node graphs ($n=1000$), moral-graph-screened <code>ILP-Moral</code> solves to global optimality in 0.131s ($4.2\times$ faster than unconstrained <code>ILP-Complete</code> at 0.544s and $9.5\times$ faster than <code>PC</code> at 1.245s), while outperforming <code>PC</code> in directed F1 score under low-sample regimes ($n=100, m=40$: 0.470 vs. 0.285). Finally, we diagnose the structural accuracy trade-off introduced by marginal single-parent linearization and demonstrate that moral-graph pre-screening reduces Structural Hamming Distance (SHD) by 55%.
 </div>
 
 ---
@@ -23,7 +23,7 @@ Existing causal discovery methods broadly divide into three paradigms, each carr
 
 Exact mathematical programming resolves this limitation by formulating structure learning as a discrete optimization problem solved via branch-and-bound, yielding both a globally optimal DAG and a formal Mixed-Integer Programming (MIP) relative gap certificate. Historically, however, exact integer programming for continuous DAG learning has remained inaccessible in standard Python data science workflows because state-of-the-art formulations—most notably the Mixed-Integer Quadratic Programming (MIQP) Layered Network framework of [Manzour et al. (2021)](https://pubsonline.informs.org/doi/epdf/10.1287/ijoo.2019.0040)—depend on commercial solvers such as Gurobi or CPLEX, which impose licensing barriers and external C/C++ toolchain requirements.
 
-To bridge this gap, we designed and implemented **`ILPSearch`** in `pgmpy` ([PR #3536](https://github.com/pgmpy/pgmpy/pull/3536), [Issue #3534](https://github.com/pgmpy/pgmpy/issues/3534)). Rather than treating structure learning solely as density estimation for Bayesian Networks, `ILPSearch` translates the mathematical programming framework of Manzour et al. (2021) into an end-to-end **causal discovery estimator** built strictly on SciPy's built-in HiGHS-backed `scipy.optimize.milp` solver, requiring zero external dependencies.
+To bridge this gap, we designed and implemented `ILPSearch` in `pgmpy` ([PR #3536](https://github.com/pgmpy/pgmpy/pull/3536), [Issue #3534](https://github.com/pgmpy/pgmpy/issues/3534)). Rather than treating structure learning solely as density estimation for Bayesian Networks, `ILPSearch` translates the mathematical programming framework of Manzour et al. (2021) into an end-to-end causal discovery estimator built strictly on SciPy's built-in HiGHS-backed `scipy.optimize.milp` solver, requiring zero external dependencies.
 
 ---
 
@@ -103,7 +103,11 @@ Each constraint family plays a specific structural role. The **Tournament Orderi
 
 $$M = \max\left(2.0 \cdot \max_{(j,k) \in \vec{E}} |\hat{\beta}_{jk}^{\text{OLS}}|, \; 10.0\right)$$
 
-Finally, the **Layer Acyclicity** constraint ($z_{jk} - (m-1)z_{kj} \le \psi_k - \psi_j$) eliminates all directed cycles. Whenever $j$ precedes $k$ ($z_{jk} = 1$ and $z_{kj} = 0$), the inequality simplifies to $\psi_k \ge \psi_j + 1$, forcing the topological depth $\psi$ to increase strictly along every oriented edge. Conversely, if $z_{jk} = 0$ and $z_{kj} = 1$, the constraint relaxes to $-(m-1) \le \psi_k - \psi_j$, which is automatically satisfied because $\psi_j, \psi_k \in [1, m]$. Because potential values cannot increase strictly around any closed loop, directed cycles are mathematically impossible.
+Finally, the Layer Acyclicity constraint ($z_{jk} - (m-1)z_{kj} \le \psi_k - \psi_j$) eliminates all directed cycles. Whenever $j$ precedes $k$ ($z_{jk} = 1$ and $z_{kj} = 0$), the inequality simplifies to $\psi_k \ge \psi_j + 1$, forcing the topological depth $\psi$ to increase strictly along every oriented edge. Conversely, if $z_{jk} = 0$ and $z_{kj} = 1$, the constraint relaxes to $-(m-1) \le \psi_k - \psi_j$, which is automatically satisfied because $\psi_j, \psi_k \in [1, m]$. Because potential values cannot increase strictly around any closed loop, directed cycles are mathematically impossible.
+
+Figure 1 illustrates how both prior search-space screening and the four linear constraint families successively restrict the feasible MILP polytope down to valid DAGs.
+
+![Search-Space and Feasible-Polytope Restriction](/Users/jatinbhardwaj/.gemini/antigravity-cli/brain/0cc5c526-0439-4bfe-9e69-e01e1c113fb1/ilp_feasible_region_diagram.png)
 
 ---
 
@@ -124,7 +128,7 @@ The Cutting Plane (CP) approach—used in discrete Bayesian network solvers such
 
 ### 4.2 Algorithmic Pipeline and `pgmpy` Integration
 
-Figure 1 illustrates the end-to-end five-stage execution pipeline of `ILPSearch.fit(X)` alongside the Layered Network topological depth mechanism.
+Figure 2 illustrates the end-to-end five-stage execution pipeline of `ILPSearch.fit(X)` alongside the Layered Network topological depth mechanism.
 
 ![ILPSearch Pipeline and Layered Network Acyclicity](/Users/jatinbhardwaj/.gemini/antigravity-cli/brain/0cc5c526-0439-4bfe-9e69-e01e1c113fb1/ilp_architecture_diagram.png)
 
@@ -144,7 +148,7 @@ We evaluated four `ILPSearch` configurations: unconstrained complete-graph searc
 
 ### 5.2 High-Sample Scaling and Optimality Certification ($n = 1000$)
 
-Figure 2 presents the four-panel empirical comparison across runtime, skeleton F1, low-sample directed F1, and SHD, while Table 3 reports the exact mean metrics at $n = 1000$ for $m = 10$ and $m = 40$.
+Figure 3 presents the four-panel empirical comparison across runtime, skeleton F1, low-sample directed F1, and SHD, while Table 3 reports the exact mean metrics at $n = 1000$ for $m = 10$ and $m = 40$.
 
 ![Empirical Benchmark Comparison across Runtime, Skeleton F1, Low-Sample Directed F1, and SHD](/Users/jatinbhardwaj/.gemini/antigravity-cli/brain/0cc5c526-0439-4bfe-9e69-e01e1c113fb1/ilp_benchmark_comparison.png)
 
@@ -158,7 +162,7 @@ Figure 2 presents the four-panel empirical comparison across runtime, skeleton F
 | `GES (BIC-G)` ($m \le 30$) | 0.024 | 0.594 ($m=30$) | 0.596 / 0.986 / 5.0 | 0.664 / 0.902 / 16.7 ($m=30$) | — |
 | `HillClimb (BIC-G)` ($m \le 30$) | 0.011 | 0.111 ($m=30$) | 0.572 / 0.986 / 5.7 | 0.424 / 0.802 / 29.7 ($m=30$) | — |
 
-Across all 24 datasets and all four `ILPSearch` variants, HiGHS terminated with a **0.0% MIP relative gap** and zero timeouts, proving global optimality under the linearized objective. Even without any candidate pruning, `ILP-Complete` scales to 40-node graphs in **0.544s–0.602s**, running over twice as fast as `PC` (**1.245s**). Introducing moral-graph candidate pruning (`ILP-Moral`) reduces 40-node execution time (including Graphical Lasso covariance estimation) to **0.131s**, representing a **$4.2\times$ speedup** over `ILP-Complete` and a **$9.5\times$ speedup** over `PC`.
+Across all 24 datasets and all four `ILPSearch` variants, HiGHS terminated with a 0.0% MIP relative gap and zero timeouts, proving global optimality under the linearized objective. Even without any candidate pruning, `ILP-Complete` scales to 40-node graphs in 0.544s–0.602s, running over twice as fast as `PC` (1.245s). Introducing moral-graph candidate pruning (`ILP-Moral`) reduces 40-node execution time (including Graphical Lasso covariance estimation) to 0.131s, representing a 4.2x speedup over `ILP-Complete` and a 9.5x speedup over `PC`.
 
 ### 5.3 Low-Sample Regime ($n = 100$) and Structural Accuracy Analysis
 
@@ -166,15 +170,15 @@ Table 4 summarizes performance in the challenging low-sample regime ($n = 100$),
 
 | Method | $m=10$ Time (s) | $m=40$ Time (s) | $m=10$ Dir F1 / Skel F1 / SHD | $m=40$ Dir F1 / Skel F1 / SHD | Max MIP Gap |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| `ILP-Complete (λ=0.1)` | 0.010 | 0.491 | 0.511 / 0.540 / 17.3 | 0.257 / 0.265 / 246.0 | **0.0%** |
-| `ILP-Complete (λ=1.0)` | 0.007 | 0.450 | 0.515 / 0.547 / 13.7 | 0.379 / 0.391 / 110.7 | **0.0%** |
-| `ILP-MarginalScreen (λ=0.1)` | 0.010 | **0.115** | 0.544 / 0.575 / 15.0 | 0.384 / 0.397 / 123.3 | **0.0%** |
-| `ILP-Moral (λ=0.1)` | 0.030 | 0.146 | **0.551 / 0.589 / 12.0** | **0.470 / 0.486 / 84.3** | **0.0%** |
+| `ILP-Complete (λ=0.1)` | 0.010 | 0.491 | 0.511 / 0.540 / 17.3 | 0.257 / 0.265 / 246.0 | 0.0% |
+| `ILP-Complete (λ=1.0)` | 0.007 | 0.450 | 0.515 / 0.547 / 13.7 | 0.379 / 0.391 / 110.7 | 0.0% |
+| `ILP-MarginalScreen (λ=0.1)` | 0.010 | 0.115 | 0.544 / 0.575 / 15.0 | 0.384 / 0.397 / 123.3 | 0.0% |
+| `ILP-Moral (λ=0.1)` | 0.030 | 0.146 | 0.551 / 0.589 / 12.0 | 0.470 / 0.486 / 84.3 | 0.0% |
 | `PC (Pearson)` | 0.049 | 0.569 | 0.061 / 0.812 / 9.0 | 0.285 / 0.694 / 39.7 | — |
 | `GES (BIC-G)` ($m \le 30$) | 0.019 | 0.722 ($m=30$) | 0.511 / 0.926 / 7.0 | 0.590 / 0.774 / 25.3 ($m=30$) | — |
 | `HillClimb (BIC-G)` ($m \le 30$) | 0.006 | 0.073 ($m=30$) | 0.530 / 0.875 / 8.3 | 0.322 / 0.623 / 45.7 ($m=30$) | — |
 
-Two key empirical insights emerge from these results. First, at $n=100$, `PC` struggles to orient edges reliably, yielding a directed F1 of only **0.061** at $m=10$ and **0.285** at $m=40$, whereas `ILP-Moral` achieves **0.551** and **0.470** directed F1, respectively, because global MILP orientation aggregates score evidence across the entire graph simultaneously. Second, comparing `ILP-Complete` against `GES` and `PC` reveals the exact effect of the marginal single-parent linearization: because $\Delta S_{jk}$ measures unnormalized marginal RSS reduction rather than conditional (multi-parent) reduction, indirect ancestors along causal chains ($X_a \to X_b \to X_c$) retain large $\Delta S_{ac}$ values, leading `ILP-Complete` to include transitive shortcut edges (SHD = 139.0 at $m=40, n=1000$). Filtering candidate edges via the precision matrix (`ILP-Moral`) removes conditional independencies before MILP optimization, cutting SHD by **55%** ($139.0 \to 62.7$) and boosting directed F1 from **0.383** to **0.547**.
+Two key empirical insights emerge from these results. First, at $n=100$, `PC` struggles to orient edges reliably, yielding a directed F1 of only 0.061 at $m=10$ and 0.285 at $m=40$, whereas `ILP-Moral` achieves 0.551 and 0.470 directed F1, respectively, because global MILP orientation aggregates score evidence across the entire graph simultaneously. Second, comparing `ILP-Complete` against `GES` and `PC` reveals the exact effect of the marginal single-parent linearization: because $\Delta S_{jk}$ measures unnormalized marginal RSS reduction rather than conditional (multi-parent) reduction, indirect ancestors along causal chains ($X_a \to X_b \to X_c$) retain large $\Delta S_{ac}$ values, leading `ILP-Complete` to include transitive shortcut edges (SHD = 139.0 at $m=40, n=1000$). Filtering candidate edges via the precision matrix (`ILP-Moral`) removes conditional independencies before MILP optimization, cutting SHD by 55% ($139.0 \to 62.7$) and boosting directed F1 from 0.383 to 0.547.
 
 ---
 

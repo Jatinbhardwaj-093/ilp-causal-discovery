@@ -77,7 +77,14 @@ g_{jk} &\le z_{jk}, && \forall (j,k) \in \vec{E} \\
 z_{jk} + z_{kj} &= 1, && \forall (j,k) \in \vec{E},\; j < k \\
 z_{jk} - (m-1)z_{kj} &\le \psi_k - \psi_j, && \forall (j,k) \in \vec{E}
 \end{align}
-The Big-$M$ bound is estimated safely from unconstrained per-node OLS regressions as $M = \max(2.0 \max|\hat{\beta}_{\text{OLS}}|, 10.0)$. When $z_{jk}=1$ ($z_{kj}=0$), the layer constraint forces $\psi_k \ge \psi_j + 1$, rendering directed cycles mathematically impossible.
+The Big-$M$ bound is estimated safely from unconstrained per-node OLS regressions as $M = \max(2.0 \max|\hat{\beta}_{\text{OLS}}|, 10.0)$. When $z_{jk}=1$ ($z_{kj}=0$), the layer constraint forces $\psi_k \ge \psi_j + 1$, rendering directed cycles mathematically impossible. Figure~\ref{fig:feasible} illustrates how search-space pruning and these linear constraints restrict the feasible polytope down to valid DAGs.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{ilp_feasible_region_diagram.png}
+\caption{Search-space pruning and linear-constraint polytope restriction in \texttt{ILPSearch}.}
+\label{fig:feasible}
+\end{figure}
 
 \section{Formulation Trade-Offs and Architecture}
 As summarized in Figure~\ref{fig:arch}, \texttt{ILPSearch} selects the Layered Network (LN) encoding over Cutting Plane (CP, unsupported callbacks in SciPy), Linear Ordering (LO, $O(m^3)$ memory explosion), and Topological Ordering (TO, permutation symmetry). \texttt{ExpertKnowledge} constraints lock required edges ($\text{lb}=1$) and forbidden edges ($\text{ub}=0$) directly in variable bounds, constraints are assembled as \texttt{scipy.sparse.csc\_matrix}, and optional \texttt{return\_type="pdag"} applies Meek's rules via \texttt{dag.to\_pdag()}.
@@ -118,7 +125,7 @@ Method & $m=10$ Time & $m=40$ Time & $m=40$ Dir/Skel F1 & $m=40$ SHD \\
 }
 \end{table}
 
-Every \texttt{ILPSearch} run terminated with \textbf{0.0\% MIP gap} and zero timeouts; at $m=40, n=1000$, \texttt{ILP-Moral} (0.131s) is $4.2\times$ faster than \texttt{ILP-Complete} and $9.5\times$ faster than \texttt{PC}. At low sample size ($n=100, m=40$), \texttt{ILP-Moral} outperforms \texttt{PC} in directed F1 (\textbf{0.470} vs.\ 0.285). Unnormalized marginal $\Delta S_{jk}$ assigns high scores to indirect ancestors along causal chains, inflating SHD in \texttt{ILP-Complete}; moral-graph pruning cuts SHD by 55\% ($139.0 \to 62.7$).
+Every \texttt{ILPSearch} run terminated with 0.0\% MIP gap and zero timeouts; at $m=40, n=1000$, \texttt{ILP-Moral} (0.131s) is $4.2\times$ faster than \texttt{ILP-Complete} and $9.5\times$ faster than \texttt{PC}. At low sample size ($n=100, m=40$), \texttt{ILP-Moral} outperforms \texttt{PC} in directed F1 (0.470 vs.\ 0.285). Unnormalized marginal $\Delta S_{jk}$ assigns high scores to indirect ancestors along causal chains, inflating SHD in \texttt{ILP-Complete}; moral-graph pruning cuts SHD by 55\% ($139.0 \to 62.7$).
 
 \section{Limitations and Future Work}
 Future directions include cutting-plane outer approximations for joint multi-parent RSS scoring, variance standardization for scale-invariant $\lambda$, and discrete BDeu/BIC parent-set tables.
