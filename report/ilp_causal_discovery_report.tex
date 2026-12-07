@@ -1,0 +1,125 @@
+\documentclass[11pt,twocolumn]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=0.8in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{xcolor}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue,
+    citecolor=blue
+}
+
+\title{\textbf{Exact Causal Structure Learning via Mixed-Integer Linear Programming: Formulation, Implementation, and Empirical Evaluation in pgmpy}}
+\author{
+    Jatin Bhardwaj \\
+    \texttt{pgmpy} Mentorship Contribution (\texttt{feat/ILPSearch}, PR \#3536)
+}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Score-based causal discovery from continuous observational data is NP-hard due to combinatorial acyclicity constraints. While heuristic search (\texttt{HillClimbSearch}, \texttt{GES}) and continuous relaxations scale well, they lack global optimality certificates. We formulate and implement \texttt{ILPSearch} in \texttt{pgmpy}, an exact Mixed-Integer Linear Programming (MILP) algorithm for linear Structural Equation Models (SEMs) built directly on SciPy's HiGHS-backed \texttt{scipy.optimize.milp} solver---requiring zero commercial solvers or external dependencies. By adapting the Layered Network (LN) formulation of Manzour et al.~(2021) from an MIQP to a pure MILP via pre-computed marginal OLS score reductions and native $L_0$ regularization, \texttt{ILPSearch} guarantees globally optimal DAGs under its linear objective while integrating \texttt{ExpertKnowledge} bounds. Across a reproducible 24-graph linear Gaussian SEM benchmark ($m \in \{10,20,30,40\}$, $n \in \{100,1000\}$, 3 seeds), all \texttt{ILPSearch} variants achieve a \textbf{0.0\% MIP relative gap} with zero timeouts. On 40-node graphs ($n=1000$), \texttt{ILP-Moral} solves in \textbf{0.131s} ($4.2\times$ faster than \texttt{ILP-Complete} at \textbf{0.544s} and $9.5\times$ faster than \texttt{PC} at \textbf{1.245s}), while outperforming \texttt{PC} in directed F1 at low sample sizes ($n=100, m=40$: \textbf{0.470} vs.\ \textbf{0.285}). We further analyze the accuracy trade-off of marginal linearization versus joint scoring and show moral-graph pre-screening reduces SHD by 55\%.
+\end{abstract}
+
+\section{Introduction}
+Causal discovery recovers a Directed Acyclic Graph (DAG) $G=(V,E)$ from observational data $\mathcal{X} \in \mathbb{R}^{n \times m}$. Existing methods trade off statistical/computational scaling against optimality guarantees: constraint-based methods (\texttt{PC}) suffer from finite-sample testing errors and leave many edges undirected; greedy score-based methods (\texttt{HillClimbSearch}, \texttt{GES}) risk local optima; and continuous relaxations (NOTEARS) solve non-convex objectives without dual bounds. Exact integer programming provides formal optimality certificates. While \href{https://pubsonline.informs.org/doi/epdf/10.1287/ijoo.2019.0040}{Manzour et al.~(2021)} introduced the Layered Network (LN) formulation for \textbf{Bayesian Network (BN) DAG structure learning} using commercial MIQP solvers, \texttt{ILPSearch} translates and adapts that BN formulation to \textbf{causal structure discovery} in \texttt{pgmpy}---providing zero-dependency MILP linearization via \texttt{scipy.optimize.milp}, \texttt{ExpertKnowledge} causal priors, and Markov equivalence class (\texttt{PDAG}/\texttt{CPDAG}) output.
+
+\section{Parallel: BN Structure to Causal Discovery}
+\href{https://pubsonline.informs.org/doi/epdf/10.1287/ijoo.2019.0040}{Manzour et al.~(2021)} formulated Layered Network integer programming for Bayesian Network (BN) DAG structure learning. Table~\ref{tab:parallel} summarizes how \texttt{ILPSearch} translates and adapts that BN framework to causal discovery in \texttt{pgmpy}.
+
+\begin{table}[t]
+\centering
+\caption{Parallel between Manzour et al.~(2021) (BN structure) and \texttt{ILPSearch} (causal discovery in \texttt{pgmpy}).}
+\label{tab:parallel}
+\resizebox{\linewidth}{!}{
+\begin{tabular}{lll}
+\toprule
+Dimension & Manzour et al.~(2021) (BN) & \texttt{ILPSearch} (Causal Discovery) \\
+\midrule
+Target & BN DAG for density/precision & Causal DAG or \texttt{PDAG}/\texttt{CPDAG} \\
+Objective & MIQP ($\|X{-}XB\|_F^2 + \lambda\phi(B)$) & MILP ($\sum(-\Delta S_{jk}+\lambda)g_{jk}$, $L_0$) \\
+Acyclicity & Layered Network ($O(m^2)$) & Preserved LN (no callbacks) \\
+Solver & Gurobi / CPLEX (commercial) & \texttt{scipy.optimize.milp} (HiGHS) \\
+Priors & Moral-graph screening & \texttt{ExpertKnowledge} bounds \\
+API & Research prototype & \texttt{BaseCausalDiscovery} estimator \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\section{Problem Formulation}
+\subsection{Linear SEM and MIQP-to-MILP Linearization}
+Under a linear SEM, $X_k = \sum_{j \in \text{pa}(k)} \beta_{jk} X_j + \delta_k$ with empirical RSS loss $l_n(B) = \frac{1}{2n}\|X - XB\|_F^2$ over candidate edges $\vec{E}$. Because \texttt{scipy.optimize.milp} supports linear objectives only, we decouple the quadratic RSS loss by pre-computing marginal OLS error reductions on centered data:
+\begin{equation}
+\Delta S_{jk} = \frac{1}{n}\left(\text{RSS}_{\emptyset}^{(k)} - \text{RSS}_{\{j\}}^{(k)}\right),
+\end{equation}
+yielding a strictly linear objective over binary edge activation indicators $g_{jk} \in \{0,1\}$ with native $L_0$ sparsity:
+\begin{equation}
+\min_{g} \sum_{(j,k) \in \vec{E}} \left(-\Delta S_{jk} + \lambda\right) g_{jk}.
+\end{equation}
+Unlike $L_1$ regularization on $\beta_{jk}$ (which requires MIQP or iterative re-linearization that breaks optimality certificates), $L_0$ regularization on $g_{jk}$ is natively linear and exact. The trade-off is a marginal (single-parent) score approximation rather than joint multi-parent scoring.
+
+\subsection{Layered Network (LN) Formulation}
+To enforce acyclicity in $O(m^2)$ constraints without dynamic callbacks (unsupported by SciPy) or $O(m^3)$ linear-ordering memory bottlenecks, we implement the Layered Network formulation over orientation binaries $z_{jk} \in \{0,1\}$, weights $\beta_{jk} \in [-M, M]$, active edge flags $g_{jk} \in \{0,1\}$, and layer potentials $\psi_k \in [1,m]$:
+\begin{align}
+-M g_{jk} \le \beta_{jk} &\le M g_{jk}, && \forall (j,k) \in \vec{E} \\
+g_{jk} &\le z_{jk}, && \forall (j,k) \in \vec{E} \\
+z_{jk} + z_{kj} &= 1, && \forall (j,k) \in \vec{E},\; j < k \\
+z_{jk} - (m-1)z_{kj} &\le \psi_k - \psi_j, && \forall (j,k) \in \vec{E}
+\end{align}
+where $M = \max(2.0 \max|\hat{\beta}_{\text{OLS}}|, 10.0)$. \texttt{ExpertKnowledge} locks required edges ($\text{lb}=1$) and forbidden edges ($\text{ub}=0$) directly in variable bounds, and constraints are assembled as \texttt{scipy.sparse.csc\_matrix}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{ilp_architecture_diagram.png}
+\caption{Overview of the 5-step zero-dependency \texttt{ILPSearch} pipeline and Layered Network acyclicity.}
+\label{fig:arch}
+\end{figure}
+
+\section{Empirical Evaluation}
+We evaluate \texttt{ILPSearch} on Erd\H{o}s--R\'enyi linear Gaussian SEMs (avg.\ degree $2.0$, $\beta_{jk} \sim \text{Uniform}([-2,-0.5]\cup[0.5,2])$, $\delta_k \sim \mathcal{N}(0,1)$) across $m \in \{10,20,30,40\}$, $n \in \{100,1000\}$, and 3 seeds (24 datasets) on \texttt{pgmpy} branch \texttt{feat/ILPSearch}. We compare \texttt{ILP-Complete} ($\lambda \in \{0.1, 1.0\}$), \texttt{ILP-MarginalScreen} (\texttt{ExpertKnowledge("marginally\_dependent")}), and \texttt{ILP-Moral} (\texttt{GraphicalLasso}, $\alpha=0.15$) against \texttt{PC}, \texttt{GES}, and \texttt{HillClimbSearch}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{ilp_benchmark_comparison.png}
+\caption{Runtime (log scale) and Skeleton F1 across $m \in \{10,20,30,40\}$ at $n=1000$ (mean over 3 seeds).}
+\label{fig:bench}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Benchmark summary at $n=1000$ (mean over 3 seeds). All ILP runs achieved 0.0\% MIP gap.}
+\label{tab:results}
+\resizebox{\linewidth}{!}{
+\begin{tabular}{lcccc}
+\toprule
+Method & $m=10$ Time & $m=40$ Time & $m=40$ Dir/Skel F1 & $m=40$ SHD \\
+\midrule
+\texttt{ILP-Complete} ($\lambda=0.1$) & 0.013s & 0.544s & 0.383 / 0.391 & 139.0 \\
+\texttt{ILP-Complete} ($\lambda=1.0$) & 0.009s & 0.602s & 0.398 / 0.410 & 100.0 \\
+\texttt{ILP-MarginalScreen} & 0.012s & 0.146s & 0.398 / 0.407 & 129.3 \\
+\texttt{ILP-Moral} ($\lambda=0.1$) & 0.016s & \textbf{0.131s} & \textbf{0.547 / 0.561} & \textbf{62.7} \\
+\texttt{PC} (Pearson) & 0.061s & 1.245s & 0.714 / 0.905 & 20.3 \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\textbf{Key Findings:} (1) Every \texttt{ILPSearch} run terminated with \textbf{0.0\% MIP gap} and zero timeouts; at $m=40$, \texttt{ILP-Moral} (0.131s) is $4.2\times$ faster than \texttt{ILP-Complete} and $9.5\times$ faster than \texttt{PC}. (2) At low sample size ($n=100, m=40$), \texttt{ILP-Moral} outperforms \texttt{PC} in directed F1 (\textbf{0.470} vs.\ 0.285). (3) Unnormalized marginal $\Delta S_{jk}$ assigns high scores to indirect ancestors along chains, inflating SHD in \texttt{ILP-Complete}; moral-graph pruning cuts SHD by 55\% ($139.0 \to 62.7$).
+
+\section{Limitations \& Future Work}
+Future extensions include cutting-plane outer approximations for joint multi-parent RSS scoring, variance normalization for scale-invariant $\lambda$, and discrete BDeu/BIC parent-set tables.
+
+\begin{thebibliography}{9}
+\bibitem{manzour2021} H.~Manzour, S.~K\"u\c{c}\"ukyavuz, H.-H.~Wu, and A.~Shojaie. \href{https://pubsonline.informs.org/doi/epdf/10.1287/ijoo.2019.0040}{Integer programming for learning directed acyclic graphs from continuous data}. \emph{INFORMS J.\ Optim.}, 2021. (Foundational BN DAG structure learning paper.)
+\bibitem{bartlett2017} M.~Bartlett and J.~Cussens. Integer linear programming for the Bayesian network structure learning problem. \emph{Artif.\ Intell.}, 2017.
+\end{thebibliography}
+
+\end{document}
